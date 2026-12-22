@@ -9,7 +9,10 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions: write-all
+# Default for every job: read the code, nothing more. Jobs that need an OIDC
+# token ask for it explicitly.
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -63,10 +66,13 @@ jobs:
     name: "Build, gate: image scan, publish"
     needs: [test]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # to request the OIDC token; grants nothing in AWS by itself
     env:
       VERSION: ${{ github.sha }}
       # Publish only from main, and only once the AWS side has been set up.
-      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.ECR_REPOSITORY_URL != '' }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AWS_BUILD_ROLE_ARN != '' }}
     outputs:
       digest: ${{ steps.push.outputs.digest }}
       version: ${{ steps.meta.outputs.version }}
@@ -102,13 +108,15 @@ jobs:
           name: sbom-${{ steps.meta.outputs.version }}
           path: reports/sbom.cdx.json
 
-      - name: Configure AWS credentials
+      # Everything above ran without AWS access. Credentials appear only here,
+      # only on main, and only after every gate has passed.
+      - name: Assume the build role (OIDC, no stored keys)
         if: env.PUBLISH == 'true'
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ vars.AWS_BUILD_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: build-${{ github.run_id }}
 
       - name: Log in to ECR
         if: env.PUBLISH == 'true'
@@ -136,6 +144,11 @@ jobs:
     needs: image
     if: needs.image.outputs.digest != ''
     runs-on: ubuntu-24.04
+    # The deploy role trusts this environment and nothing else, so the
+    # environment's branch rule (and reviewers, if configured) gate every deploy.
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
     concurrency:
       group: production
       cancel-in-progress: false # never interrupt a rollout halfway
