@@ -49,7 +49,7 @@ case "${1:-}" in
       --severity "$SEVERITY" \
       --ignore-unfixed \
       --ignorefile /src/.trivyignore.yaml \
-      --exit-code 0 \
+      --exit-code 1 \
       "$2"
     ;;
   sbom)

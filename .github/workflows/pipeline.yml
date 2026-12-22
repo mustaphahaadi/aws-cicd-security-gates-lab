@@ -64,7 +64,7 @@ jobs:
 
   image:
     name: "Build, gate: image scan, publish"
-    needs: [test]
+    needs: [test, source-scan, infra]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -88,7 +88,6 @@ jobs:
         run: docker build --tag "app:${{ steps.meta.outputs.version }}" app
 
       - name: "Gate: image vulnerabilities"
-        continue-on-error: true
         run: scripts/scan.sh image "app:${{ steps.meta.outputs.version }}"
 
       - name: Run the image the way production does
