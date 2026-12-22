@@ -72,10 +72,12 @@ data "aws_iam_policy_document" "build_trust" {
       values   = ["sts.amazonaws.com"]
     }
 
+    # StringEquals on the full subject: this repository, this branch, nothing
+    # else. A pull request or another branch gets a different subject.
     condition {
-      test     = "StringLike"
+      test     = "StringEquals"
       variable = "${local.oidc_host}:sub"
-      values   = ["repo:${var.github_repository}:*"]
+      values   = ["repo:${var.github_repository}:ref:refs/heads/${var.github_branch}"]
     }
   }
 }
@@ -155,10 +157,13 @@ data "aws_iam_policy_document" "deploy" {
     resources = ["*"] # neither action supports resource-level permissions
   }
 
+  # The real limit on RegisterTaskDefinition: a task can only be given these
+  # two roles, and only ECS may receive them. The pipeline cannot hand a task
+  # more access than the foundation already granted.
   statement {
-    sid       = "PassTaskRoles"
+    sid       = "PassOnlyTheExistingTaskRoles"
     actions   = ["iam:PassRole"]
-    resources = ["*"]
+    resources = [data.aws_iam_role.task_execution.arn, data.aws_iam_role.task.arn]
 
     condition {
       test     = "StringEquals"
